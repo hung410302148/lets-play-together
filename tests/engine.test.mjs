@@ -163,6 +163,8 @@ test("reactions toggle and shared comments cannot reach private work", () => {
   act(s, "alice", "comment", { target: q.id, text: "真的" });
   const c = s.comments[0];
   act(s, "bob", "react", { target: c.id, emoji: "😂" });
+  act(s, "bob", "react", { target: c.id, emoji: "☺" });
+  assert.deepEqual(project(s, "alice").reactions[c.id], { bob: "☺" });
   act(s, "bob", "react", { target: c.id, emoji: "❤️" });
   assert.deepEqual(s.reactions[c.id], { bob: "❤️" });
   act(s, "bob", "react", { target: c.id, emoji: null });

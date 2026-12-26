@@ -33,6 +33,7 @@ export type Result = {
   names: Record<string, string>;
 };
 export type Room = {
+  smileEnabled?: boolean;
   host: string;
   expiresAt: number;
   mode: Mode;

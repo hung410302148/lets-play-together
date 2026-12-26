@@ -349,7 +349,7 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
       }
       break;
     case "react":
-      if (!["👍", "❤️", "😂", "😮", "😢", "😡", null].includes(p.emoji))
+      if (!["👍", "❤️", "😂", "😮", "😢", "😡", "☺", null].includes(p.emoji))
         fail("無效表情");
       if (
         !canDiscuss(s, uid, p.target) &&
@@ -433,6 +433,7 @@ export function project(s, uid = null) {
     host: s.host,
     expiresAt: s.expiresAt,
     mode: s.mode,
+    smileEnabled: true,
     members: s.members,
     current: s.current,
     questions,

@@ -602,39 +602,53 @@ function Reactions({
   run: Run;
 }) {
   const [open, setOpen] = useState(false);
-  const entries = room.reactions[target] || {};
+  const [pending, setPending] = useState<string | null | undefined>();
+  const entries = { ...room.reactions[target] };
+  if (pending === null) delete entries[uid];
+  else if (pending) entries[uid] = pending;
   const selected = entries[uid];
+  const choices = [
+    "👍",
+    ...(room.smileEnabled ? ["☺"] : []),
+    "❤️",
+    "😂",
+    "😮",
+    "😢",
+    "😡",
+  ];
   return (
     <div className="reaction-wrap">
+      {(open ? choices : [...new Set(["👍", ...Object.values(entries)])]).map(
+        (emoji) => (
+          <button
+            key={emoji}
+            aria-pressed={selected === emoji}
+            className={selected === emoji ? "selected" : ""}
+            onClick={async () => {
+              const next = selected === emoji ? null : emoji;
+              setPending(next);
+              setOpen(false);
+              try {
+                await run("react", { target, emoji: next });
+              } finally {
+                setPending(undefined);
+              }
+            }}
+          >
+            {emoji}{" "}
+            <small>
+              {Object.values(entries).filter((e) => e === emoji).length || ""}
+            </small>
+          </button>
+        ),
+      )}
       <button
         aria-label="選擇表情反應"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        ☺ ＋
+        {open ? "−" : "＋"}
       </button>
-      {(open
-        ? ["👍", "❤️", "😂", "😮", "😢", "😡"]
-        : [...new Set(Object.values(entries))]
-      ).map((emoji) => (
-        <button
-          key={emoji}
-          aria-pressed={selected === emoji}
-          className={selected === emoji ? "selected" : ""}
-          onClick={() => {
-            void run("react", {
-              target,
-              emoji: selected === emoji ? null : emoji,
-            });
-            setOpen(false);
-          }}
-        >
-          {emoji}{" "}
-          <small>
-            {Object.values(entries).filter((e) => e === emoji).length || ""}
-          </small>
-        </button>
-      ))}
     </div>
   );
 }
@@ -741,7 +755,7 @@ function imageLink(value: string) {
   }
 }
 function CommentBody({ text }: { text: string }) {
-  const [state, setState] = useState("closed");
+  const [state, setState] = useState("open");
   const marked = text.startsWith("📷 ");
   const url = imageLink(marked ? text.slice(3) : text);
   if (!url || (!marked && !/\.(png|jpe?g|webp|gif|avif)$/i.test(url.pathname)))
@@ -757,8 +771,7 @@ function CommentBody({ text }: { text: string }) {
         />
       ) : (
         <button onClick={() => setState("open")}>
-          {state === "error" ? "圖片載入失敗，重試" : "查看圖片"} ·{" "}
-          {url.hostname}
+          圖片載入失敗，重試 · {url.hostname}
         </button>
       )}
     </div>

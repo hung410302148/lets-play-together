@@ -1,4 +1,4 @@
-const SHELL = "party-shell-v3";
+const SHELL = "party-shell-v4";
 const BASE = new URL("./", self.registration.scope).pathname;
 const STATIC = [
   `${BASE}icon.svg`,
@@ -74,4 +74,3 @@ self.addEventListener("fetch", (event) => {
       ),
     );
 });
-
