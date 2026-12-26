@@ -1,20 +1,7 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
-import { getBlob, ref, uploadBytes, deleteObject } from "firebase/storage";
-import { db, storage, login, command, emulator } from "./firebase";
-import type { Room, Mode, Photo } from "./types";
-const labels: Record<Mode, string> = {
-  lobby: "遊戲大廳",
-  box: "聊聊箱",
-  likely: "誰最棒",
-  photo: "今日任務",
-};
-const icons: Record<Mode, string> = {
-  lobby: "⌂",
-  box: "▣",
-  likely: "☞",
-  photo: "◎",
-};
+import { db, login, command } from "./firebase";
+import type { Room } from "./types";
 type Run = (
   action: string,
   payload?: Record<string, unknown>,
@@ -136,7 +123,7 @@ export default function App() {
     joinUrl.searchParams.set("room", code);
     const url = joinUrl.toString();
     try {
-      if (navigator.share) await navigator.share({ title: "一起玩吧", url });
+      if (navigator.share) await navigator.share({ title: "聊聊箱", url });
       else await navigator.clipboard.writeText(url);
       setNotice("房間網址已分享／複製");
     } catch {
@@ -147,27 +134,26 @@ export default function App() {
     return (
       <main className="landing">
         <div className="intro">
-          <Brand />
-          <p className="eyebrow">COME TOGETHER, PLAY TOGETHER.</p>
-          <h1>
-            打開手機，
-            <br />
-            <span>靠近彼此。</span>
-          </h1>
-          <p>
-            人到齊了，好玩的就要開始了。
-          </p>
-          <div className="mini-cards">
-            <span>▣ 聊聊箱</span>
-            <span>☞ 誰最棒</span>
-            <span>◎ 今日任務</span>
-          </div>
-        </div>
+          <svg width="110" height="88" viewBox="0 0 110 88" aria-hidden="true">
+            <path
+              fill="#ec805b"
+              d="M46 24h41q17 0 17 17v12q0 15-14 16l3 13-21-13H46Z"
+            />
+            <path
+              fill="#33685e"
+              stroke="#faf5e9"
+              strokeWidth="4"
+              d="M24 5h37q19 0 19 19v13q0 18-19 18H39L15 70l4-16Q5 51 5 37V24Q5 5 24 5Z"
+            />
+            {[26, 42, 58].map((x) => (
+              <circle key={x} cx={x} cy="30" r="4" fill="#fffdf7" />
+            ))}
+          </svg>
+          <h1>聊聊箱</h1>
+        </div>{" "}
         <section className="entry">
-          <p className="eyebrow">你的活動，從這裡開始</p>
-          {joinCode && <h2>有人在等你加入</h2>}
           <label>
-            大家怎麼叫你
+            暱稱
             <input
               maxLength={16}
               value={name}
@@ -190,9 +176,9 @@ export default function App() {
             disabled={busy || !uid || !name.trim() || joinCode.length !== 6}
             onClick={() => enter()}
           >
-            加入活動 →
+            加入房間
           </button>
-          <div className="divider">或，成為這場活動的發起人</div>
+          <div className="divider">或</div>
           <button
             className="dark"
             disabled={busy || !uid || !name.trim()}
@@ -205,14 +191,7 @@ export default function App() {
               {error}
             </p>
           )}
-          <small>
-            {emulator
-              ? "本機測試模式 · Firebase Emulator"
-              : "Firebase 安全即時同步"}{" "}
-            · 不需註冊帳號
-          </small>
         </section>
-        <footer>一起玩吧 · 人到齊了，好玩的就要開始了</footer>
       </main>
     );
   return (
@@ -251,7 +230,7 @@ export default function App() {
         )}
         {!room ? (
           <section className="panel">
-            <h2>正在找到一起玩的夥伴…</h2>
+            <h2>正在找到房間成員…</h2>
             <button
               onClick={() => {
                 setCode("");
@@ -265,15 +244,13 @@ export default function App() {
           <>
             <div className="page-heading">
               <div>
-                <p className="eyebrow">
-                  {host ? "HOST CONTROL · 主持人" : "GOOD COMPANY · 玩家"}
-                </p>
+                <p className="eyebrow">{host ? "主持人" : "玩家"}</p>
                 <h1>
                   {tab === "people"
-                    ? "一起玩的夥伴"
+                    ? "房間成員"
                     : tab === "notices"
                       ? "房間動態"
-                      : labels[room.mode]}
+                      : "聊聊箱"}
                 </h1>
               </div>
               <span className="pill">
@@ -374,37 +351,12 @@ export default function App() {
                 </section>
               ) : (
                 <>
-                  {host && room.mode !== "lobby" && (
-                    <div className="host-strip">
-                      <span>切換遊戲</span>
-                      {(["box", "likely", "photo"] as Mode[]).map((m) => (
-                        <button
-                          key={m}
-                          className={m === room.mode ? "selected" : ""}
-                          onClick={() => safe("mode", { mode: m })}
-                        >
-                          {labels[m]}
-                        </button>
-                      ))}
-                      <button onClick={() => safe("mode", { mode: "lobby" })}>
-                        回大廳
-                      </button>
-                    </div>
-                  )}
-                  {room.mode === "lobby" ? (
-                    <Lobby room={room} host={host} run={safe} />
-                  ) : room.mode === "photo" ? (
-                    <Photos
-                      room={room}
-                      uid={uid}
-                      host={host}
-                      code={code}
-                      run={run}
-                      setError={setError}
-                    />
-                  ) : (
-                    <Questions room={room} uid={uid} host={host} run={safe} />
-                  )}
+                  <Questions
+                    room={room}
+                    uid={uid}
+                    host={host}
+                    run={safe}
+                  />{" "}
                 </>
               )}
             </fieldset>
@@ -416,7 +368,7 @@ export default function App() {
           className={tab === "game" ? "active" : ""}
           onClick={() => setTab("game")}
         >
-          ◈<span>玩起來</span>
+          ◈<span>聊聊</span>
         </button>
         <button
           className={tab === "people" ? "active" : ""}
@@ -442,43 +394,9 @@ export default function App() {
 function Brand() {
   return (
     <div className="brand">
-      <span>Go</span>
-      <b>一起玩吧</b>
+      <span>•••</span>
+      <b>聊聊箱</b>
     </div>
-  );
-}
-function Lobby({ room, host, run }: { room: Room; host: boolean; run: Run }) {
-  return (
-    <>
-      <section className="welcome">
-        <p className="eyebrow">READY WHEN YOU ARE</p>
-        <h2>人到齊了，好玩的就要開始了。</h2>
-        <p>{host ? "選個遊戲，不暖身!" : "準備好了，主持人就會開始。"}</p>
-        <span className="sun">✳</span>
-      </section>
-      <div className="game-grid">
-        {(["box", "likely", "photo"] as Mode[]).map((m, i) => (
-          <button
-            className={`game-card card-${m}`}
-            key={m}
-            disabled={!host}
-            onClick={() => run("mode", { mode: m })}
-          >
-            <span className="game-icon">{icons[m]}</span>
-            <small>0{i + 1} / PLAY TOGETHER</small>
-            <h2>{labels[m]}</h2>
-            <p>
-              {m === "box"
-                ? "有些話，放進箱子比較好說。"
-                : m === "likely"
-                  ? "把有趣稱號，頒給最符合的那個人。"
-                  : "完成一個小任務，帶回你的發現。"}
-            </p>
-            <b>{host ? "開始遊戲 ↗" : "等主持人開始"}</b>
-          </button>
-        ))}
-      </div>
-    </>
   );
 }
 function Questions({
@@ -492,21 +410,16 @@ function Questions({
   host: boolean;
   run: Run;
 }) {
-  const mode = room.mode;
+  const mode = "box";
   const [text, setText] = useState(""),
     [anonymous, setAnonymous] = useState(true),
     [target, setTarget] = useState(""),
-    [source, setSource] = useState(""),
     [filter, setFilter] = useState("approved");
   const q = room.questions.find((x) => x.id === room.current[mode]);
-  const round = room.round;
   return (
     <>
       <section className="panel play-panel">
-        <p className="eyebrow">
-          {mode === "box" ? "SAY IT YOUR WAY" : "THE PEOPLE HAVE SPOKEN"}
-        </p>
-        <h2 className="question">{q?.text || "先收集一點，大家想聊的事。"}</h2>
+        <h2 className="question">{q?.text || "今天想聊什麼？"}</h2>
         {q && (
           <>
             <p className="hint">
@@ -515,163 +428,34 @@ function Questions({
                 ? ` → ${room.members[q.target]?.name || "已離開玩家"}`
                 : ""}
             </p>
-            {mode === "box" ? (
-              <>
-                <div className="pass-row">
-                  <span>
-                    {q.passed ? "這題已 PASS，沒關係。" : "不想回答也沒關係。"}
-                  </span>
-                  <button
-                    className="dark"
-                    disabled={
-                      !!q.passed || !!(q.target && q.target !== uid && !host)
-                    }
-                    onClick={() => run("pass", { id: q.id })}
-                  >
-                    PASS
-                  </button>
-                </div>
-                <Discussion target={q.id} room={room} uid={uid} run={run} />
-              </>
-            ) : (
-              round && (
-                <>
-                  {!round.locked ? (
-                    <>
-                      <div className="vote-grid">
-                        {round.eligible.map((id) => (
-                          <button
-                            key={id}
-                            disabled={
-                              !room.members[id] || !round.eligible.includes(uid)
-                            }
-                            className={round.myVote === id ? "chosen" : ""}
-                            onClick={() =>
-                              run("vote", { round: round.id, target: id })
-                            }
-                          >
-                            <span className="avatar">
-                              {room.members[id]?.name.slice(0, 1) || "?"}
-                            </span>
-                            {room.members[id]?.name || "已離開"}
-                            {round.myVote === id ? " ✓" : ""}
-                          </button>
-                        ))}
-                      </div>
-                      <p className="hint">
-                        {round.myVote
-                          ? "✓ 已投票，可在鎖票前修改。"
-                          : "選一位最符合這題的夥伴。"}{" "}
-                        {round.received} / {round.eligible.length} 人已投票
-                      </p>
-                      {!round.eligible.includes(uid) && (
-                        <p className="banner">
-                          你在本題開始後加入，下一題即可投票。
-                        </p>
-                      )}
-                    </>
-                  ) : (
-                    round.result && (
-                      <div className="results">
-                        <p className="eyebrow">
-                          一起揭曉 · {round.result.total} 票
-                        </p>
-                        <h2>
-                          {round.result.winners.length > 1
-                            ? "平手！默契有兩種以上。"
-                            : round.result.winners.length
-                              ? "這一題的最高票"
-                              : "本輪無人投票"}
-                        </h2>
-                        {Object.entries(round.result.counts)
-                          .sort((a, b) => b[1] - a[1])
-                          .map(([id, n]) => (
-                            <div className="result-row" key={id}>
-                              <b>
-                                {room.members[id]?.name || "已離開玩家"}{" "}
-                                {round.result!.winners.includes(id) ? "♛" : ""}
-                              </b>
-                              <meter
-                                min={0}
-                                max={Math.max(1, round.result!.total)}
-                                value={n}
-                              />
-                              <span>{n} 票</span>
-                            </div>
-                          ))}
-                        <p>
-                          唯一選擇（只收到一票）：
-                          {round.result.unique
-                            .map((id) => room.members[id]?.name || "已離開玩家")
-                            .join("、") || "沒有"}
-                        </p>
-                        {round.votes && (
-                          <details>
-                            <summary>具名票單</summary>
-                            {Object.entries(round.votes).map(([from, to]) => (
-                              <p key={from}>
-                                {room.members[from]?.name || "已離開"} →{" "}
-                                {room.members[to]?.name || "已離開"}
-                              </p>
-                            ))}
-                          </details>
-                        )}
-                      </div>
-                    )
-                  )}
-                  {host && (
-                    <button
-                      className="primary"
-                      disabled={round.locked}
-                      onClick={() => run("lock")}
-                    >
-                      鎖票並同時公布
-                    </button>
-                  )}
-                  <Discussion target={q.id} room={room} uid={uid} run={run} />
-                </>
-              )
-            )}
+            <div className="pass-row">
+              <span>{q.passed ? "這題已 PASS，沒關係。" : "可以跳過"}</span>
+              <button
+                className="dark"
+                disabled={
+                  !!q.passed || !!(q.target && q.target !== uid && !host)
+                }
+                onClick={() => run("pass", { id: q.id })}
+              >
+                PASS
+              </button>
+            </div>
+            <Discussion
+              key={q.id}
+              target={q.id}
+              room={room}
+              uid={uid}
+              run={run}
+            />
           </>
         )}
         {host && (
           <div className="host-controls">
-            {mode === "likely" && (
-              <>
-                <label>
-                  抽題來源
-                  <select
-                    value={source}
-                    onChange={(e) => setSource(e.target.value)}
-                  >
-                    <option value="">全部核准題目</option>
-                    <option value="system">系統題庫</option>
-                    <option value="player">玩家投稿</option>
-                  </select>
-                </label>
-                <label className="check">
-                  <input
-                    type="checkbox"
-                    checked={room.anonymous}
-                    onChange={(e) =>
-                      run("anonymous", { value: e.target.checked })
-                    }
-                  />
-                  匿名投票（套用下一題；關閉則公布票單）
-                </label>
-              </>
-            )}
-            <button
-              className="primary"
-              onClick={() => run("draw", { mode, source })}
-            >
-              {q ? "完成本題，隨機下一題" : "隨機抽一題"}
+            <button className="primary" onClick={() => run("draw", { mode })}>
+              {q ? "抽下一題" : "隨機抽一題"}
             </button>
             {q && (
               <div className="actions">
-                <button onClick={() => run("draw", { mode, source })}>
-                  跳題／重抽
-                </button>
                 <button
                   onClick={() =>
                     run("moderate", { id: q.id, status: "played" })
@@ -681,12 +465,11 @@ function Questions({
                 </button>
               </div>
             )}
-            <small>抽走的題目會標記已玩，不會自動重複出現。</small>
           </div>
         )}
       </section>
       <section className="panel">
-        <h2>把問題放進箱子</h2>
+        <h2>提問</h2>
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -697,32 +480,26 @@ function Questions({
           }}
         >
           <label>
-            {mode === "box" ? "關於我，或關於你" : "你想頒給誰一個什麼稱號？"}
             <textarea
               value={text}
               maxLength={300}
               required
               onChange={(e) => setText(e.target.value)}
-              placeholder="不用很有梗，真心也很好。"
+              placeholder="寫下你的問題…"
             />
           </label>
-          {mode === "box" && (
-            <label>
-              想問誰
-              <select
-                value={target}
-                onChange={(e) => setTarget(e.target.value)}
-              >
-                <option value="">大家一起聊</option>
-                {Object.entries(room.members).map(([id, m]) => (
-                  <option key={id} value={id}>
-                    {m.name}
-                    {id === uid ? "（關於我）" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
+          <label>
+            想問誰
+            <select value={target} onChange={(e) => setTarget(e.target.value)}>
+              <option value="">大家一起聊</option>
+              {Object.entries(room.members).map(([id, m]) => (
+                <option key={id} value={id}>
+                  {m.name}
+                  {id === uid ? "（關於我）" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="check">
             <input
               type="checkbox"
@@ -731,11 +508,11 @@ function Questions({
             />
             匿名投稿
           </label>
-          <button className="dark">加入可抽題庫</button>
+          <button className="dark">送出問題</button>
         </form>
       </section>
       <section className="panel">
-        <h2>{host ? "主持人題目管理" : "我的投稿與公開題目"}</h2>
+        <h2>{host ? "題目管理" : "題庫"}</h2>
         <div className="actions">
           {[
             ["approved", "可抽取"],
@@ -807,7 +584,7 @@ function Questions({
             ))}
           {!room.questions.some(
             (q) => q.mode === mode && q.status === filter,
-          ) && <p className="empty">箱子暫時空著，讓靈感慢慢來。</p>}
+          ) && <p className="empty">尚無題目</p>}
         </div>
       </section>
     </>
@@ -873,6 +650,7 @@ function Discussion({
   run: Run;
 }) {
   const [value, setValue] = useState("");
+  const [linkMode, setLinkMode] = useState(false);
   return (
     <section className="discussion">
       <Reactions target={target} room={room} uid={uid} run={run} />
@@ -881,7 +659,7 @@ function Discussion({
         .map((c) => (
           <div className="comment" key={c.id}>
             <small>{c.name}</small>
-            <p>{c.text}</p>
+            <CommentBody text={c.text} />{" "}
             <Reactions target={c.id} room={room} uid={uid} run={run} />
             {(c.uid === uid || room.host === uid) && (
               <button onClick={() => run("deleteComment", { id: c.id })}>
@@ -894,430 +672,95 @@ function Discussion({
         className="comment-form"
         onSubmit={async (e) => {
           e.preventDefault();
-          if ((await run("comment", { target, text: value })) !== false)
+          const message = value.trim();
+          if (
+            !message ||
+            (linkMode && (message.length > 237 || !imageLink(message)))
+          )
+            return;
+          if (
+            (await run("comment", {
+              target,
+              text: linkMode ? "📷 " + message : message,
+            })) !== false
+          ) {
             setValue("");
+            setLinkMode(false);
+          }
         }}
       >
+        <button
+          type="button"
+          aria-label="貼圖片網址"
+          aria-pressed={linkMode}
+          onClick={() => setLinkMode(!linkMode)}
+        >
+          <svg
+            width="22"
+            height="22"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.8"
+            aria-hidden="true"
+          >
+            <rect x="2" y="3" width="20" height="18" rx="4" />
+            <circle cx="8" cy="9" r="2" />
+            <path d="m3 18 5-5 4 4 5-7 5 6" />
+          </svg>
+        </button>
         <input
-          aria-label="留言"
-          maxLength={240}
+          aria-label={linkMode ? "圖片網址" : "留言"}
+          maxLength={linkMode ? 237 : 240}
           value={value}
           required
           onChange={(e) => setValue(e.target.value)}
-          placeholder="留言..."
+          placeholder={linkMode ? "https://…" : "留言…"}
         />
-        <button>送出</button>
+        <button
+          disabled={
+            !value.trim() ||
+            (linkMode &&
+              (value.trim().length > 237 || !imageLink(value.trim())))
+          }
+        >
+          送出
+        </button>
       </form>
+      {linkMode && <small>貼上 HTTPS 圖片直連網址（最多 237 字）</small>}
     </section>
   );
 }
-async function compress(file: File) {
-  if (
-    !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
-    file.size > 10 * 1024 * 1024
-  )
-    throw new Error("請選擇 10 MB 以內的 JPG、PNG 或 WebP");
-  const bitmap = await createImageBitmap(file);
-  if (bitmap.width * bitmap.height > 60000000) {
-    bitmap.close();
-    throw new Error("圖片像素過大，請先縮小圖片");
+function imageLink(value: string) {
+  try {
+    if (!/^https:\/\/\S+$/i.test(value)) return null;
+    const url = new URL(value);
+    return url.username || url.password ? null : url;
+  } catch {
+    return null;
   }
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext("2d")!;
-  ctx.fillStyle = "#fff";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  const blob = await new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob(
-      (b) => (b ? resolve(b) : reject(new Error("無法壓縮圖片"))),
-      "image/jpeg",
-      0.82,
-    ),
-  );
-  if (blob.size > 2 * 1024 * 1024)
-    throw new Error("壓縮後仍超過 2 MB，請換一張照片");
-  return blob;
 }
-function PhotoRanking({ room }: { room: Room }) {
-  const settled = room.missions.filter((m) => m.settled).map((m) => m.id);
-  if (!settled.length) return null;
-  const totals: Record<string, number> = {};
-  for (const p of room.photos.filter(
-    (p) => p.status === "approved" && settled.includes(p.mission),
-  ))
-    totals[p.owner] =
-      (totals[p.owner] || 0) +
-      (room.photoResults[p.mission]?.counts[p.id] || 0);
-  const ranking = Object.entries(totals).sort((a, b) => b[1] - a[1]);
+function CommentBody({ text }: { text: string }) {
+  const [state, setState] = useState("closed");
+  const marked = text.startsWith("📷 ");
+  const url = imageLink(marked ? text.slice(3) : text);
+  if (!url || (!marked && !/\.(png|jpe?g|webp|gif|avif)$/i.test(url.pathname)))
+    return <p>{text}</p>;
   return (
-    <section className="results">
-      <p className="eyebrow">MISSION HIGHLIGHTS</p>
-      <h2>跨任務總排行</h2>
-      {ranking.map(([id, total]) => (
-        <div className="result-row" key={id}>
-          <span>{ranking.findIndex(([, n]) => n === total) + 1}</span>
-          <b>{room.members[id]?.name || "已離開玩家"}</b>
-          <span>{total} 票</span>
-        </div>
-      ))}
-      <small>加總已結算任務的核准作品票數；同票並列。</small>
-    </section>
-  );
-}
-function PhotoImage({ photo }: { photo: Photo }) {
-  const [url, setUrl] = useState(""),
-    [error, setError] = useState("");
-  useEffect(() => {
-    let active = true,
-      objectUrl = "";
-    getBlob(ref(storage, photo.path))
-      .then((blob) => {
-        if (active) {
-          objectUrl = URL.createObjectURL(blob);
-          setUrl(objectUrl);
-        }
-      })
-      .catch(() => setError("圖片載入失敗，請重新整理重試"));
-    return () => {
-      active = false;
-      URL.revokeObjectURL(objectUrl);
-    };
-  }, [photo.path]);
-  return url ? (
-    <img className="photo" src={url} alt={photo.caption} />
-  ) : (
-    <div className="photo-placeholder">{error || "照片載入中…"}</div>
-  );
-}
-function Photos({
-  room,
-  uid,
-  host,
-  code,
-  run,
-  setError,
-}: {
-  room: Room;
-  uid: string;
-  host: boolean;
-  code: string;
-  run: Run;
-  setError: (s: string) => void;
-}) {
-  const [text, setText] = useState(""),
-    [privateTask, setPrivateTask] = useState(false),
-    [assignments, setAssignments] = useState<Record<string, string>>({}),
-    [deadline, setDeadline] = useState(() => {
-      const d = new Date();
-      d.setHours(20, 0, 0, 0);
-      if (d.getTime() < Date.now()) d.setDate(d.getDate() + 1);
-      return new Date(d.getTime() - d.getTimezoneOffset() * 60000)
-        .toISOString()
-        .slice(0, 16);
-    }),
-    [uploading, setUploading] = useState("");
-  const safe: Run = async (a, p) => {
-    try {
-      await run(a, p);
-    } catch {}
-  };
-  async function upload(e: FormEvent<HTMLFormElement>, mission: string) {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const data = new FormData(form);
-    const file = data.get("photo") as File;
-    setUploading(mission);
-    let path = "";
-    try {
-      const blob = await compress(file);
-      path = `rooms/${code}/${uid}/${mission}.jpg`;
-      await uploadBytes(ref(storage, path), blob, {
-        contentType: "image/jpeg",
-        cacheControl: "private,max-age=0",
-      });
-      await run("photo", {
-        mission,
-        path,
-        caption: String(data.get("caption") || "今天的作品"),
-      });
-      form.reset();
-    } catch (e) {
-      if (path) await deleteObject(ref(storage, path)).catch(() => {});
-      setError((e as Error).message);
-    } finally {
-      setUploading("");
-    }
-  }
-  return (
-    <>
-      {host && (
-        <section className="panel">
-          <p className="eyebrow">TODAY'S CHALLENGE</p>
-          <h2>發出一個任務，看看大家帶回什麼。</h2>
-          <form
-            onSubmit={async (e) => {
-              e.preventDefault();
-              try {
-                await run("mission", {
-                  text,
-                  private: privateTask,
-                  assignments,
-                  deadline: new Date(deadline).getTime(),
-                });
-                setText("");
-              } catch {}
-            }}
-          >
-            <label>
-              任務內容
-              <textarea
-                required
-                maxLength={300}
-                value={text}
-                onChange={(e) => setText(e.target.value)}
-                placeholder="拍下今天最像電影的一個瞬間"
-              />
-            </label>
-            <label>
-              投稿截止
-              <input
-                type="datetime-local"
-                required
-                value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-              />
-            </label>
-            <label className="check">
-              <input
-                type="checkbox"
-                checked={privateTask}
-                onChange={(e) => setPrivateTask(e.target.checked)}
-              />
-              每人不同的私人任務
-            </label>
-            {privateTask &&
-              Object.entries(room.members).map(([id, m]) => (
-                <label key={id}>
-                  {m.name} 的私人任務
-                  <input
-                    maxLength={300}
-                    value={assignments[id] || ""}
-                    onChange={(e) =>
-                      setAssignments({ ...assignments, [id]: e.target.value })
-                    }
-                    placeholder="留白時使用上方任務"
-                  />
-                </label>
-              ))}
-            <button className="primary">發布今日任務</button>
-          </form>
-        </section>
+    <div className="attachment">
+      {state === "open" ? (
+        <img
+          alt="留言圖片"
+          referrerPolicy="no-referrer"
+          src={url.href}
+          onError={() => setState("error")}
+        />
+      ) : (
+        <button onClick={() => setState("open")}>
+          {state === "error" ? "圖片載入失敗，重試" : "查看圖片"} ·{" "}
+          {url.hostname}
+        </button>
       )}
-      {!room.missions.length && (
-        <section className="panel empty">
-          <span className="game-icon">◎</span>
-          <h2>今天，會留下什麼畫面？</h2>
-          <p>等待主持人發布第一個任務。</p>
-        </section>
-      )}
-      <PhotoRanking room={room} />
-      {room.missions.map((m) => {
-        const mine = room.photos.find(
-          (p) => p.mission === m.id && p.owner === uid,
-        );
-        const photos = room.photos.filter((p) => p.mission === m.id);
-        return (
-          <section className="panel" key={m.id}>
-            <div className="section-title">
-              <span className="pill">
-                {m.owner ? "私人任務" : "共同任務"} ·{" "}
-                {m.settled
-                  ? "已結算"
-                  : m.revealed
-                    ? "成果展"
-                    : Date.now() > m.deadline
-                      ? "已截止"
-                      : "進行中"}
-              </span>
-              {mine && <span className="pill">✓ 已完成投稿</span>}
-            </div>
-            <h2>{m.text}</h2>
-            {m.owner && (
-              <p className="hint">
-                任務對象：{room.members[m.owner]?.name || "已離開"}
-              </p>
-            )}
-            <p className="hint">
-              截止 {new Date(m.deadline).toLocaleString()} · {photos.length}{" "}
-              件可見成果
-            </p>
-            <details>
-              <summary>查看任務完成狀態</summary>
-              <div className="actions">
-                {room.photoProgress
-                  ?.filter((p) => p.mission === m.id)
-                  .map((p) => (
-                    <span className="pill" key={p.owner}>
-                      {room.members[p.owner]?.name || "已離開"} ·{" "}
-                      {p.submitted ? "✓ 已投稿" : "待完成"}
-                    </span>
-                  ))}
-              </div>
-            </details>
-            {(!m.owner || m.owner === uid) &&
-              !mine &&
-              !m.revealed &&
-              Date.now() < m.deadline && (
-                <form onSubmit={(e) => upload(e, m.id)}>
-                  <label>
-                    上傳任務成果
-                    <input
-                      name="photo"
-                      type="file"
-                      accept="image/jpeg,image/png,image/webp"
-                      required
-                    />
-                  </label>
-                  <label>
-                    成果說明
-                    <input
-                      name="caption"
-                      maxLength={120}
-                      placeholder="為這個瞬間留一句話"
-                    />
-                  </label>
-                  <small>
-                    限 JPG／PNG／WebP，原檔 ≤10 MB；自動縮至 1600px、JPEG ≤2
-                    MB，移除照片定位資訊。目前成果回覆先支援圖片。
-                  </small>
-                  <button className="dark" disabled={!!uploading}>
-                    {uploading === m.id ? "正在壓縮與上傳…" : "提交任務成果"}
-                  </button>
-                </form>
-              )}
-            {host && (
-              <div className="actions">
-                <button
-                  disabled={m.revealed}
-                  onClick={() => safe("revealPhotos", { id: m.id })}
-                >
-                  截止並公開核准成果
-                </button>
-                {m.revealed && (
-                  <button disabled={m.settled} onClick={() => safe("settle")}>
-                    結算所有已公開任務
-                  </button>
-                )}
-              </div>
-            )}
-            <div className="photo-grid">
-              {photos.map((p) => (
-                <article key={p.id}>
-                  <PhotoImage photo={p} />
-                  <h3>{p.caption}</h3>
-                  <small>
-                    {room.members[p.owner]?.name || "已離開玩家"} ·{" "}
-                    {
-                      {
-                        pending: "待主持人審核",
-                        approved: "已核准",
-                        hidden: "已隱藏",
-                      }[p.status]
-                    }
-                  </small>
-                  {(host || uid === p.owner) && (
-                    <div className="actions">
-                      {host && (
-                        <>
-                          <button
-                            onClick={() =>
-                              safe("reviewPhoto", {
-                                id: p.id,
-                                status: "approved",
-                              })
-                            }
-                          >
-                            核准
-                          </button>
-                          <button
-                            onClick={() =>
-                              safe("reviewPhoto", {
-                                id: p.id,
-                                status: "hidden",
-                              })
-                            }
-                          >
-                            隱藏
-                          </button>
-                        </>
-                      )}
-                      <button
-                        className="danger"
-                        onClick={() => {
-                          if (confirm("刪除成果及儲存圖片？"))
-                            void safe("deletePhoto", { id: p.id });
-                        }}
-                      >
-                        刪除成果
-                      </button>
-                    </div>
-                  )}
-                  {m.revealed && p.status === "approved" && (
-                    <>
-                      <button
-                        disabled={m.settled}
-                        className={
-                          room.myPhotoVotes[`${m.id}:${uid}`] === p.id
-                            ? "selected"
-                            : ""
-                        }
-                        onClick={() => safe("photoVote", { id: p.id })}
-                      >
-                        {room.myPhotoVotes[`${m.id}:${uid}`] === p.id
-                          ? "✓ 已投給這張"
-                          : "投給這張"}{" "}
-                        · {room.photoResults[m.id]?.counts[p.id] || 0} 票
-                      </button>
-                      <Discussion
-                        target={p.id}
-                        room={room}
-                        uid={uid}
-                        run={safe}
-                      />
-                    </>
-                  )}
-                </article>
-              ))}
-            </div>
-            {m.settled && (
-              <div className="results">
-                <h2>任務成果排行</h2>
-                {photos
-                  .filter((p) => p.status === "approved")
-                  .sort(
-                    (a, b) =>
-                      (room.photoResults[m.id]?.counts[b.id] || 0) -
-                      (room.photoResults[m.id]?.counts[a.id] || 0),
-                  )
-                  .map((p) => (
-                    <p key={p.id}>
-                      {room.photoResults[m.id]?.winners.includes(p.id)
-                        ? "♛ "
-                        : ""}
-                      {p.caption} — {room.photoResults[m.id]?.counts[p.id] || 0}{" "}
-                      票
-                    </p>
-                  ))}
-                <small>最高票相同時並列；每位玩家每個任務一票。</small>
-              </div>
-            )}
-          </section>
-        );
-      })}
-    </>
+    </div>
   );
 }

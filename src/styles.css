@@ -963,3 +963,157 @@ nav button.active {
 .photo {
   background: #e9eee4;
 }
+
+body {
+  min-width: 0;
+}
+html {
+  scroll-padding-block: 90px calc(100px + env(safe-area-inset-bottom));
+}
+.landing,
+.app {
+  width: 100%;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding-inline: max(16px, env(safe-area-inset-left))
+    max(16px, env(safe-area-inset-right));
+}
+.landing {
+  max-width: 460px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: clamp(16px, 4dvh, 36px);
+  padding-block: max(16px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-bottom));
+}
+.intro {
+  text-align: center;
+}
+.intro h1 {
+  font-size: 36px;
+  margin: 0;
+  letter-spacing: 0.08em;
+  color: #253f3c;
+}
+.entry {
+  padding: clamp(16px, 5vw, 28px);
+}
+.entry .divider {
+  margin: 12px 0 0;
+}
+.app {
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  padding-bottom: calc(84px + env(safe-area-inset-bottom));
+}
+.app > header {
+  height: auto;
+  min-height: calc(60px + env(safe-area-inset-top));
+  padding-top: env(safe-area-inset-top);
+}
+.brand > span {
+  font-size: 15px;
+  letter-spacing: 0;
+}
+.workspace,
+.workspace > *,
+.comment-form input,
+.entry {
+  min-width: 0;
+}
+.content {
+  max-width: 780px;
+  margin: 16px auto;
+  overflow-wrap: anywhere;
+}
+.comment-form input {
+  flex: 1;
+}
+.comment-form button {
+  padding: 8px;
+  min-width: 44px;
+}
+.comment-form svg {
+  display: block;
+  margin: auto;
+}
+.attachment {
+  margin-top: 8px;
+}
+.attachment button {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+}
+.attachment img {
+  max-width: 100%;
+  max-height: 60dvh;
+  border-radius: 12px;
+  display: block;
+}
+@media (max-width: 700px) {
+  input,
+  textarea,
+  select,
+  .comment-form input {
+    font-size: 16px;
+  }
+  .content {
+    padding-inline: 12px;
+  }
+  .panel {
+    padding: 16px;
+  }
+  .actions {
+    flex-wrap: wrap;
+  }
+}
+@media (max-height: 650px) {
+  .intro svg {
+    width: 60px;
+    height: 48px;
+  }
+  .intro {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+  }
+  .intro h1 {
+    font-size: 28px;
+  }
+  .entry label {
+    margin: 6px 0;
+  }
+  .entry {
+    padding: 14px;
+  }
+}
+@media (orientation: landscape) and (min-width: 560px) and (max-height: 500px) {
+  .landing {
+    max-width: 840px;
+    grid-template-columns: 1fr minmax(300px, 1.4fr);
+    padding-block: 8px;
+    gap: 12px;
+  }
+  .intro {
+    flex-direction: column;
+  }
+  .entry {
+    padding: 10px 16px;
+  }
+  .entry label {
+    margin: 0 0 4px;
+    font-size: 13px;
+  }
+  .entry input {
+    min-height: 44px;
+    margin-top: 2px;
+    padding: 6px 10px;
+  }
+  .entry > button {
+    margin-top: 4px;
+    padding-block: 6px;
+  }
+  .entry .divider {
+    margin: 3px 0 0;
+  }
+}
