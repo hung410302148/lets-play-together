@@ -24,6 +24,34 @@ export const command = onCall(
     ).join("");
   if (!/^[A-Z2-9]{6}$/.test(code))
     throw new HttpsError("invalid-argument", "請輸入六位房間碼");
+  const images = db.collection(`rooms/${code}/images`);
+  if (action === "readImage") {
+    const view = (await db.doc(`rooms/${code}/views/${uid}`).get()).data();
+    if (!view || view.expiresAt <= Date.now() || !view.members[uid] ||
+        !view.comments.some(c => c.id === payload.id && c.image))
+      throw new HttpsError("permission-denied", "無法查看圖片");
+    const item = await images.doc(payload.id).get();
+    if (!item.exists) throw new HttpsError("not-found", "圖片不存在");
+    return { code, image: item.data().bytes.toString("base64") };
+  }
+  let bytes;
+  if (action === "imageComment") {
+    const room = (await db.doc(`rooms/${code}`).get()).data();
+    if (!room?.members.includes(uid) || room.expiresAt <= Date.now())
+      throw new HttpsError("permission-denied", "請先加入房間");
+    try {
+      if (typeof payload.image !== "string" || payload.image.length > 950000)
+        throw new Error();
+      const input = Buffer.from(payload.image, "base64");
+      if (input[0] !== 255 || input[1] !== 216) throw new Error();
+      bytes = await sharp(input, {limitInputPixels: 1600000, failOn:"warning"})
+        .rotate().resize(1200,1200,{fit:"inside",withoutEnlargement:true})
+        .jpeg({quality:82}).toBuffer();
+      if (bytes.length > 800000) throw new Error();
+    } catch {
+      throw new HttpsError("invalid-argument", "圖片格式錯誤或過大");
+    }
+  }
   let removedPath = null;
   let closedByHost = false;
   if (action === "photo") {
@@ -69,7 +97,13 @@ export const command = onCall(
         if (action === "deletePhoto") {
           removedPath = s.photos.find((p) => p.id === payload.id)?.path || null;
         }
+        const previous = s.comments.filter(c => c.image);
         act(s, uid, action, { ...payload, code });
+        if (bytes) tx.create(images.doc(s.comments.at(-1).id), { bytes });
+        if (previous.length > s.comments.filter(c => c.image).length) {
+          const remaining = new Set(s.comments.map(c => c.id));
+          for (const c of previous) if (!remaining.has(c.id)) tx.delete(images.doc(c.id));
+        }
         closedByHost = action === "leave" && !!s.closed;
       }
       s.requests = [...(s.requests || []), `${uid}:${requestId}`].slice(-100);
@@ -82,7 +116,7 @@ export const command = onCall(
         expiresAt: s.expiresAt,
       });
       for (const player of Object.keys(s.members))
-        tx.set(db.doc(`rooms/${code}/views/${player}`), project(s, player));
+        tx.set(db.doc(`rooms/${code}/views/${player}`), { ...project(s, player), imageRoom: code });
       if (action === "kick" || action === "leave")
         tx.delete(
           db.doc(

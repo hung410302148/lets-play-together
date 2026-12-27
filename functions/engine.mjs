@@ -327,6 +327,7 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
         s.photoVotes[`${photo.mission}:${uid}`] = photo.id;
       }
       break;
+    case "imageComment":
     case "comment":
       {
         if (s.comments.length >= 500) fail("留言已滿");
@@ -336,7 +337,8 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
           target: p.target,
           uid,
           name: s.members[uid].name,
-          text: text(p.text, 240),
+          text: a === "imageComment" && !p.text ? "" : text(p.text, 240),
+          ...(a === "imageComment" ? {image:true} : {}),
           at: now,
         });
       }
@@ -346,6 +348,7 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
         const c = s.comments.find((x) => x.id === p.id) || fail("留言不存在");
         if (c.uid !== uid) host();
         s.comments = s.comments.filter((x) => x.id !== p.id);
+        delete s.reactions[p.id];
       }
       break;
     case "react":

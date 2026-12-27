@@ -1117,3 +1117,27 @@ html {
     margin: 3px 0 0;
   }
 }
+.reaction-wrap button {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+  touch-action: manipulation;
+  min-width: 44px;
+  min-height: 44px;
+}
+.discussion input[hidden] {
+  display: none;
+}
+.draft {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-block: 10px;
+}
+.draft img {
+  width: 100px;
+  height: 100px;
+  object-fit: contain;
+  border-radius: 12px;
+  background: #eee;
+}

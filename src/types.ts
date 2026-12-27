@@ -34,6 +34,7 @@ export type Result = {
 };
 export type Room = {
   smileEnabled?: boolean;
+  imageRoom?: string;
   host: string;
   expiresAt: number;
   mode: Mode;
@@ -49,6 +50,7 @@ export type Room = {
     uid: string;
     name: string;
     text: string;
+    image?: boolean;
     at: number;
   }[];
   reactions: Record<string, Record<string, string>>;

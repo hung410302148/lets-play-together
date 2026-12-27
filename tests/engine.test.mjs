@@ -182,3 +182,17 @@ test("zero votes, ties and unique selections are explicit", () => {
   assert.deepEqual(r.unique, ["y"]);
   assert.equal(r.total, 3);
 });
+
+test("image comments share metadata only and follow comment permissions",()=>{
+ const s=setup(),target=s.questions[0].id;
+ act(s,"alice","imageComment",{target,text:"",image:"private"});
+ const c=project(s,"bob").comments[0];
+ assert.equal(c.image,true);
+ assert.equal(c.text,"");
+ assert.throws(()=>act(s,"bob","deleteComment",{id:c.id}));
+ act(s,"bob","react",{target:c.id,emoji:"👍"});
+ act(s,"alice","deleteComment",{id:c.id});
+ assert.equal(s.reactions[c.id],undefined);
+ assert.equal(s.comments.length,0);
+ assert.throws(()=>act(s,"alice","imageComment",{target:"missing",text:""}));
+});

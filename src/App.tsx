@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useRef, useEffect, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db, login, command } from "./firebase";
 import type { Room } from "./types";
@@ -616,39 +616,161 @@ function Reactions({
     "😢",
     "😡",
   ];
+  const wrap = useRef<HTMLDivElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const start = useRef([0, 0]);
+  const suppress = useRef(false);
+  const cancel = () => window.clearTimeout(timer.current);
+  useEffect(() => {
+    const close = (e: PointerEvent) => {
+      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+    };
+    document.addEventListener("pointerdown", close);
+    return () => {
+      cancel();
+      document.removeEventListener("pointerdown", close);
+    };
+  }, []);
+  async function react(emoji: string) {
+    const next = selected === emoji ? null : emoji;
+    setPending(next);
+    setOpen(false);
+    try {
+      await run("react", { target, emoji: next });
+    } finally {
+      setPending(undefined);
+    }
+  }
   return (
-    <div className="reaction-wrap">
+    <div
+      className="reaction-wrap"
+      ref={wrap}
+      onKeyDown={(e) => {
+        if (e.key === "Escape") setOpen(false);
+      }}
+    >
       {(open ? choices : [...new Set(["👍", ...Object.values(entries)])]).map(
         (emoji) => (
           <button
+            type="button"
             key={emoji}
             aria-pressed={selected === emoji}
-            className={selected === emoji ? "selected" : ""}
-            onClick={async () => {
-              const next = selected === emoji ? null : emoji;
-              setPending(next);
-              setOpen(false);
-              try {
-                await run("react", { target, emoji: next });
-              } finally {
-                setPending(undefined);
+            {...(emoji === "👍"
+              ? {
+                  title: "按一下讚，長按選表情",
+                  "aria-expanded": open,
+                  onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+                    if (!e.isPrimary || e.button !== 0) return;
+                    cancel();
+                    suppress.current = false;
+                    start.current = [e.clientX, e.clientY];
+                    e.currentTarget.setPointerCapture(e.pointerId);
+                    timer.current = window.setTimeout(() => {
+                      suppress.current = true;
+                      setOpen(true);
+                    }, 480);
+                  },
+                  onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
+                    if (
+                      e.currentTarget.hasPointerCapture(e.pointerId) &&
+                      Math.hypot(
+                        e.clientX - start.current[0],
+                        e.clientY - start.current[1],
+                      ) > 12
+                    ) {
+                      cancel();
+                      suppress.current = true;
+                    }
+                  },
+                  onPointerUp: cancel,
+                  onPointerCancel: cancel,
+                  onLostPointerCapture: cancel,
+                  onContextMenu: (e: React.MouseEvent) => {
+                    e.preventDefault();
+                    cancel();
+                    setOpen(true);
+                  },
+                  onKeyDown: (e: React.KeyboardEvent) => {
+                    if (e.key === "ArrowDown") {
+                      e.preventDefault();
+                      setOpen(true);
+                    }
+                  },
+                }
+              : {})}
+            onClick={(e) => {
+              if (emoji === "👍" && suppress.current && e.detail !== 0) {
+                suppress.current = false;
+                return;
               }
+              void react(emoji);
             }}
           >
             {emoji}{" "}
             <small>
-              {Object.values(entries).filter((e) => e === emoji).length || ""}
+              {Object.values(entries).filter((x) => x === emoji).length || ""}
             </small>
           </button>
         ),
       )}
-      <button
-        aria-label="選擇表情反應"
-        aria-expanded={open}
-        onClick={() => setOpen(!open)}
-      >
-        {open ? "−" : "＋"}
-      </button>
+    </div>
+  );
+}
+async function thumbnail(file: File) {
+  if (file.size > 20 * 1024 * 1024) throw Error("圖片請小於 20 MB");
+  const img = await createImageBitmap(file);
+  try {
+    const canvas = document.createElement("canvas");
+    const scale = Math.min(1, 1200 / Math.max(img.width, img.height));
+    canvas.width = Math.max(1, Math.round(img.width * scale));
+    canvas.height = Math.max(1, Math.round(img.height * scale));
+    const ctx = canvas.getContext("2d")!;
+    ctx.fillStyle = "white";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    for (const quality of [0.85, 0.7, 0.5, 0.32]) {
+      const data = canvas.toDataURL("image/jpeg", quality);
+      if (data.startsWith("data:image/jpeg;base64,") && data.length < 950000)
+        return data;
+    }
+    throw Error("圖片太大，請換一張");
+  } finally {
+    img.close();
+  }
+}
+function SharedImage({ code, id }: { code: string; id: string }) {
+  const [src, setSrc] = useState("");
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    command("readImage", { code, id })
+      .then((r) => {
+        if (active)
+          setSrc(r.image ? "data:image/jpeg;base64," + r.image : "error");
+      })
+      .catch(() => {
+        if (active) setSrc("error");
+      });
+    return () => {
+      active = false;
+    };
+  }, [code, id, attempt]);
+  return (
+    <div className="attachment">
+      {src === "error" ? (
+        <button
+          onClick={() => {
+            setSrc("");
+            retry(attempt + 1);
+          }}
+        >
+          重試載入圖片
+        </button>
+      ) : src ? (
+        <img src={src} alt="留言圖片" />
+      ) : (
+        "圖片載入中…"
+      )}
     </div>
   );
 }
@@ -665,6 +787,33 @@ function Discussion({
 }) {
   const [value, setValue] = useState("");
   const [linkMode, setLinkMode] = useState(false);
+  const [preview, setPreview] = useState("");
+  const [processing, setProcessing] = useState(false);
+  const [issue, setIssue] = useState("");
+  const [options, setOptions] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  async function attach(file: File) {
+    if (processing) return;
+    if (!room.imageRoom) {
+      setIssue("相簿與貼圖功能等待房間同步或後端更新");
+      return;
+    }
+    setOptions(false);
+    setProcessing(true);
+    setIssue("");
+    setLinkMode(false);
+    try {
+      setPreview(await thumbnail(file));
+    } catch (e) {
+      setIssue(
+        e instanceof DOMException
+          ? "無法讀取，請改選 JPG 或 PNG"
+          : (e as Error).message,
+      );
+    } finally {
+      setProcessing(false);
+    }
+  }
   return (
     <section className="discussion">
       <Reactions target={target} room={room} uid={uid} run={run} />
@@ -673,7 +822,10 @@ function Discussion({
         .map((c) => (
           <div className="comment" key={c.id}>
             <small>{c.name}</small>
-            <CommentBody text={c.text} />{" "}
+            {c.image && room.imageRoom && (
+              <SharedImage code={room.imageRoom} id={c.id} />
+            )}
+            {c.text && <CommentBody text={c.text} />}{" "}
             <Reactions target={c.id} room={room} uid={uid} run={run} />
             {(c.uid === uid || room.host === uid) && (
               <button onClick={() => run("deleteComment", { id: c.id })}>
@@ -682,32 +834,97 @@ function Discussion({
             )}
           </div>
         ))}
+      {preview && (
+        <div className="draft">
+          <img src={preview} alt="待送出圖片" />
+          <button
+            type="button"
+            onClick={() => {
+              setPreview("");
+              setIssue("");
+            }}
+          >
+            移除圖片
+          </button>
+        </div>
+      )}
+      {issue && <p role="alert">{issue}</p>}
+      {processing && <small>正在處理圖片…</small>}
+      <input
+        hidden
+        ref={picker}
+        type="file"
+        accept="image/*"
+        aria-label="選取照片"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = "";
+          if (f) void attach(f);
+        }}
+      />
+      {options && (
+        <div className="actions">
+          <button
+            type="button"
+            disabled={!room.imageRoom}
+            onClick={() => picker.current?.click()}
+          >
+            從相簿選取
+          </button>
+          {!preview && (
+            <button
+              type="button"
+              onClick={() => {
+                setLinkMode(!linkMode);
+                setOptions(false);
+              }}
+            >
+              {linkMode ? "文字留言" : "貼圖片網址"}
+            </button>
+          )}
+        </div>
+      )}
       <form
+        onPaste={(e) => {
+          const file = Array.from(e.clipboardData.files).find((f) =>
+            f.type.startsWith("image/"),
+          );
+          if (file) {
+            e.preventDefault();
+            void attach(file);
+          }
+        }}
         className="comment-form"
         onSubmit={async (e) => {
           e.preventDefault();
           const message = value.trim();
           if (
-            !message ||
+            processing ||
+            (!preview && !message) ||
             (linkMode && (message.length > 237 || !imageLink(message)))
           )
             return;
           if (
-            (await run("comment", {
+            (await run(preview ? "imageComment" : "comment", {
+              ...(preview ? { image: preview.split(",")[1] } : {}),
               target,
               text: linkMode ? "📷 " + message : message,
             })) !== false
           ) {
             setValue("");
+            setPreview("");
+            setIssue("");
+            setOptions(false);
             setLinkMode(false);
-          }
+          } else setIssue("送出失敗，請重試");
         }}
       >
         <button
           type="button"
-          aria-label="貼圖片網址"
-          aria-pressed={linkMode}
-          onClick={() => setLinkMode(!linkMode)}
+          aria-label="加入圖片"
+          disabled={processing}
+          aria-expanded={options}
+          onClick={() => setOptions(!options)}
         >
           <svg
             width="22"
@@ -727,13 +944,16 @@ function Discussion({
           aria-label={linkMode ? "圖片網址" : "留言"}
           maxLength={linkMode ? 237 : 240}
           value={value}
-          required
+          required={!preview}
           onChange={(e) => setValue(e.target.value)}
-          placeholder={linkMode ? "https://…" : "留言…"}
+          placeholder={
+            linkMode ? "https://…" : preview ? "加上文字…" : "留言或貼上圖片…"
+          }
         />
         <button
           disabled={
-            !value.trim() ||
+            processing ||
+            (!preview && !value.trim()) ||
             (linkMode &&
               (value.trim().length > 237 || !imageLink(value.trim())))
           }
