@@ -1141,3 +1141,22 @@ html {
   border-radius: 12px;
   background: #eee;
 }
+.custom-emoji {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+}
+.custom-emoji input {
+  flex: 1;
+  min-width: 0;
+  font-size: 16px;
+  margin: 0;
+}
+.custom-emoji button {
+  font-size: 15px;
+}
+.custom-emoji small {
+  width: 100%;
+  color: #9d3828;
+}

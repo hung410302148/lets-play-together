@@ -352,7 +352,10 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
       }
       break;
     case "react":
-      if (!["👍", "❤️", "😂", "😮", "😢", "😡", "☺", null].includes(p.emoji))
+      if (p.emoji !== null && (
+        typeof p.emoji !== "string" || p.emoji.length > 64 ||
+        !/^(?:\p{RGI_Emoji}|\p{Extended_Pictographic})$/v.test(p.emoji)
+      ))
         fail("無效表情");
       if (
         !canDiscuss(s, uid, p.target) &&

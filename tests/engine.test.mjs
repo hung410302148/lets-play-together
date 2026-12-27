@@ -196,3 +196,15 @@ test("image comments share metadata only and follow comment permissions",()=>{
  assert.equal(s.comments.length,0);
  assert.throws(()=>act(s,"alice","imageComment",{target:"missing",text:""}));
 });
+test("a single keyboard emoji replaces the prior reaction", () => {
+  const s = setup();
+  const target = s.questions[0].id;
+  for (const emoji of ["☺","👍🏽","🇹🇼","👩‍💻","👨‍👩‍👧‍👦","1️⃣","🫶"]) {
+    act(s,"alice","react",{target,emoji});
+    assert.deepEqual(project(s,"bob").reactions[target],{alice:emoji});
+  }
+  for (const emoji of ["","abc","🥳🥳","1",{},undefined])
+    assert.throws(()=>act(s,"alice","react",{target,emoji}));
+  act(s,"alice","react",{target,emoji:null});
+  assert.deepEqual(s.reactions[target],{});
+});

@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { useRef, useEffect, useState } from "react";
 import { doc, onSnapshot } from "firebase/firestore";
 import { db, login, command } from "./firebase";
@@ -602,6 +603,16 @@ function Reactions({
   run: Run;
 }) {
   const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [custom, setCustom] = useState("");
+  const [invalid, setInvalid] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  function closeMenu() {
+    setOpen(false);
+    setEditing(false);
+    setCustom("");
+    setInvalid(false);
+  }
   const [pending, setPending] = useState<string | null | undefined>();
   const entries = { ...room.reactions[target] };
   if (pending === null) delete entries[uid];
@@ -624,7 +635,7 @@ function Reactions({
   const cancel = () => window.clearTimeout(timer.current);
   useEffect(() => {
     const close = (e: PointerEvent) => {
-      if (!wrap.current?.contains(e.target as Node)) setOpen(false);
+      if (!wrap.current?.contains(e.target as Node)) closeMenu();
     };
     document.addEventListener("pointerdown", close);
     return () => {
@@ -635,7 +646,7 @@ function Reactions({
   async function react(emoji: string) {
     const next = selected === emoji ? null : emoji;
     setPending(next);
-    setOpen(false);
+    closeMenu();
     try {
       await run("react", { target, emoji: next });
     } finally {
@@ -647,7 +658,7 @@ function Reactions({
       className="reaction-wrap"
       ref={wrap}
       onKeyDown={(e) => {
-        if (e.key === "Escape") setOpen(false);
+        if (e.key === "Escape") closeMenu();
       }}
     >
       {[
@@ -716,6 +727,57 @@ function Reactions({
           </small>
         </button>
       ))}
+      {open && (
+        <button
+          type="button"
+          aria-label="自訂表情"
+          onClick={() => {
+            flushSync(() => setEditing(true));
+            input.current?.focus();
+          }}
+        >
+          ＋
+        </button>
+      )}
+      {open && editing && (
+        <form
+          className="custom-emoji"
+          onSubmit={(e) => {
+            e.preventDefault();
+            const value = custom.trim();
+            if (
+              !value ||
+              !/\p{Extended_Pictographic}|\p{Regional_Indicator}|\u20e3/u.test(
+                value,
+              ) ||
+              (typeof Intl.Segmenter === "function" &&
+                Array.from(new Intl.Segmenter().segment(value)).length !== 1)
+            ) {
+              setInvalid(true);
+              return;
+            }
+            void react(value);
+          }}
+        >
+          <input
+            ref={input}
+            aria-label="輸入一個 Emoji"
+            placeholder="輸入或貼上 Emoji"
+            autoComplete="off"
+            enterKeyHint="done"
+            maxLength={64}
+            value={custom}
+            onChange={(e) => {
+              setCustom(e.target.value);
+              setInvalid(false);
+            }}
+          />
+          <button type="submit" disabled={!custom.trim()}>
+            確定
+          </button>
+          {invalid && <small role="alert">請輸入一個 Emoji</small>}
+        </form>
+      )}
     </div>
   );
 }
@@ -723,8 +785,7 @@ async function thumbnail(file: File) {
   if (file.size > 20 * 1024 * 1024) throw Error("圖片請小於 20 MB");
   const signature = await file.slice(0, 6).text();
   if (signature === "GIF87a" || signature === "GIF89a") {
-    if (file.size > 5 * 1024 * 1024)
-      throw Error("GIF 請小於 5 MB，或改貼圖片網址");
+    if (file.size > 5 * 1024 * 1024) throw Error("GIF 請小於 5 MB");
     return new Promise<string>((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => resolve(String(reader.result));
@@ -809,11 +870,9 @@ function Discussion({
   run: Run;
 }) {
   const [value, setValue] = useState("");
-  const [linkMode, setLinkMode] = useState(false);
   const [preview, setPreview] = useState("");
   const [processing, setProcessing] = useState(false);
   const [issue, setIssue] = useState("");
-  const [options, setOptions] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   async function attach(file: File) {
     if (processing) return;
@@ -821,10 +880,8 @@ function Discussion({
       setIssue("相簿與貼圖功能等待房間同步或後端更新");
       return;
     }
-    setOptions(false);
     setProcessing(true);
     setIssue("");
-    setLinkMode(false);
     try {
       setPreview(await thumbnail(file));
     } catch (e) {
@@ -885,28 +942,6 @@ function Discussion({
           if (f) void attach(f);
         }}
       />
-      {options && (
-        <div className="actions">
-          <button
-            type="button"
-            disabled={!room.imageRoom}
-            onClick={() => picker.current?.click()}
-          >
-            從相簿選取
-          </button>
-          {!preview && (
-            <button
-              type="button"
-              onClick={() => {
-                setLinkMode(!linkMode);
-                setOptions(false);
-              }}
-            >
-              {linkMode ? "文字留言" : "貼圖片網址"}
-            </button>
-          )}
-        </div>
-      )}
       <form
         onPaste={(e) => {
           const files = Array.from(e.clipboardData.files);
@@ -922,28 +957,21 @@ function Discussion({
         onSubmit={async (e) => {
           e.preventDefault();
           const message = value.trim();
-          if (
-            processing ||
-            (!preview && !message) ||
-            (linkMode && (message.length > 237 || !imageLink(message)))
-          )
-            return;
+          if (processing || (!preview && !message)) return;
           if (
             (await run(preview ? "imageComment" : "comment", {
               ...(preview ? { image: preview.split(",")[1] } : {}),
               target,
-              text: linkMode ? "📷 " + message : message,
+              text: message,
             })) !== false
           ) {
             setValue("");
             setPreview("");
             setIssue("");
-            setOptions(false);
-            setLinkMode(false);
           } else
             setIssue(
               preview.startsWith("data:image/gif")
-                ? "GIF 送出失敗，請確認後端已更新或改貼 GIF 網址"
+                ? "GIF 送出失敗，請確認後端已更新"
                 : "送出失敗，請重試",
             );
         }}
@@ -952,8 +980,11 @@ function Discussion({
           type="button"
           aria-label="加入圖片"
           disabled={processing}
-          aria-expanded={options}
-          onClick={() => setOptions(!options)}
+          onClick={() =>
+            room.imageRoom
+              ? picker.current?.click()
+              : setIssue("請先更新 Firebase 後端並重新整理")
+          }
         >
           <svg
             width="22"
@@ -970,27 +1001,17 @@ function Discussion({
           </svg>
         </button>
         <input
-          aria-label={linkMode ? "圖片網址" : "留言"}
-          maxLength={linkMode ? 237 : 240}
+          aria-label="留言"
+          maxLength={240}
           value={value}
           required={!preview}
           onChange={(e) => setValue(e.target.value)}
-          placeholder={
-            linkMode ? "https://…" : preview ? "加上文字…" : "留言或貼上圖片…"
-          }
+          placeholder={preview ? "加上文字…" : "留言或貼上圖片…"}
         />
-        <button
-          disabled={
-            processing ||
-            (!preview && !value.trim()) ||
-            (linkMode &&
-              (value.trim().length > 237 || !imageLink(value.trim())))
-          }
-        >
+        <button disabled={processing || (!preview && !value.trim())}>
           送出
         </button>
       </form>
-      {linkMode && <small>貼上 HTTPS 圖片直連網址（最多 237 字）</small>}
     </section>
   );
 }
