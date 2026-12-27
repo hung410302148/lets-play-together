@@ -607,6 +607,7 @@ function Reactions({
   if (pending === null) delete entries[uid];
   else if (pending) entries[uid] = pending;
   const selected = entries[uid];
+  const primary = selected || "👍";
   const choices = [
     "👍",
     ...(room.smileEnabled ? ["☺"] : []),
@@ -649,75 +650,88 @@ function Reactions({
         if (e.key === "Escape") setOpen(false);
       }}
     >
-      {(open ? choices : [...new Set(["👍", ...Object.values(entries)])]).map(
-        (emoji) => (
-          <button
-            type="button"
-            key={emoji}
-            aria-pressed={selected === emoji}
-            {...(emoji === "👍"
-              ? {
-                  title: "按一下讚，長按選表情",
-                  "aria-expanded": open,
-                  onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
-                    if (!e.isPrimary || e.button !== 0) return;
-                    cancel();
-                    suppress.current = false;
-                    start.current = [e.clientX, e.clientY];
-                    e.currentTarget.setPointerCapture(e.pointerId);
-                    timer.current = window.setTimeout(() => {
-                      suppress.current = true;
-                      setOpen(true);
-                    }, 480);
-                  },
-                  onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
-                    if (
-                      e.currentTarget.hasPointerCapture(e.pointerId) &&
-                      Math.hypot(
-                        e.clientX - start.current[0],
-                        e.clientY - start.current[1],
-                      ) > 12
-                    ) {
-                      cancel();
-                      suppress.current = true;
-                    }
-                  },
-                  onPointerUp: cancel,
-                  onPointerCancel: cancel,
-                  onLostPointerCapture: cancel,
-                  onContextMenu: (e: React.MouseEvent) => {
-                    e.preventDefault();
-                    cancel();
+      {[
+        ...new Set([primary, ...(open ? choices : Object.values(entries))]),
+      ].map((emoji) => (
+        <button
+          type="button"
+          key={emoji}
+          aria-pressed={selected === emoji}
+          {...(emoji === primary
+            ? {
+                title: selected
+                  ? "點一下取消，長按換表情"
+                  : "按一下讚，長按選表情",
+                "aria-expanded": open,
+                onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
+                  if (!e.isPrimary || e.button !== 0) return;
+                  cancel();
+                  suppress.current = false;
+                  start.current = [e.clientX, e.clientY];
+                  e.currentTarget.setPointerCapture(e.pointerId);
+                  timer.current = window.setTimeout(() => {
+                    suppress.current = true;
                     setOpen(true);
-                  },
-                  onKeyDown: (e: React.KeyboardEvent) => {
-                    if (e.key === "ArrowDown") {
-                      e.preventDefault();
-                      setOpen(true);
-                    }
-                  },
-                }
-              : {})}
-            onClick={(e) => {
-              if (emoji === "👍" && suppress.current && e.detail !== 0) {
-                suppress.current = false;
-                return;
+                  }, 480);
+                },
+                onPointerMove: (e: React.PointerEvent<HTMLButtonElement>) => {
+                  if (
+                    e.currentTarget.hasPointerCapture(e.pointerId) &&
+                    Math.hypot(
+                      e.clientX - start.current[0],
+                      e.clientY - start.current[1],
+                    ) > 12
+                  ) {
+                    cancel();
+                    suppress.current = true;
+                  }
+                },
+                onPointerUp: cancel,
+                onPointerCancel: cancel,
+                onLostPointerCapture: cancel,
+                onContextMenu: (e: React.MouseEvent) => {
+                  e.preventDefault();
+                  cancel();
+                  setOpen(true);
+                },
+                onKeyDown: (e: React.KeyboardEvent) => {
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    setOpen(true);
+                  }
+                },
               }
-              void react(emoji);
-            }}
-          >
-            {emoji}{" "}
-            <small>
-              {Object.values(entries).filter((x) => x === emoji).length || ""}
-            </small>
-          </button>
-        ),
-      )}
+            : {})}
+          onClick={(e) => {
+            if (emoji === primary && suppress.current && e.detail !== 0) {
+              suppress.current = false;
+              return;
+            }
+            void react(emoji);
+          }}
+        >
+          {emoji}{" "}
+          <small>
+            {Object.values(entries).filter((x) => x === emoji).length || ""}
+          </small>
+        </button>
+      ))}
     </div>
   );
 }
 async function thumbnail(file: File) {
   if (file.size > 20 * 1024 * 1024) throw Error("圖片請小於 20 MB");
+  const signature = await file.slice(0, 6).text();
+  if (signature === "GIF87a" || signature === "GIF89a") {
+    if (file.size > 5 * 1024 * 1024)
+      throw Error("GIF 請小於 5 MB，或改貼圖片網址");
+    return new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = () => reject(Error("GIF 讀取失敗"));
+      reader.readAsDataURL(file.slice(0, file.size, "image/gif"));
+    });
+  }
   const img = await createImageBitmap(file);
   try {
     const canvas = document.createElement("canvas");
@@ -746,7 +760,16 @@ function SharedImage({ code, id }: { code: string; id: string }) {
     command("readImage", { code, id })
       .then((r) => {
         if (active)
-          setSrc(r.image ? "data:image/jpeg;base64," + r.image : "error");
+          setSrc(
+            r.image
+              ? "data:image/" +
+                  (r.format === "gif" || r.format === "webp"
+                    ? r.format
+                    : "jpeg") +
+                  ";base64," +
+                  r.image
+              : "error",
+          );
       })
       .catch(() => {
         if (active) setSrc("error");
@@ -886,9 +909,10 @@ function Discussion({
       )}
       <form
         onPaste={(e) => {
-          const file = Array.from(e.clipboardData.files).find((f) =>
-            f.type.startsWith("image/"),
-          );
+          const files = Array.from(e.clipboardData.files);
+          const file =
+            files.find((f) => f.type === "image/gif") ||
+            files.find((f) => f.type.startsWith("image/"));
           if (file) {
             e.preventDefault();
             void attach(file);
@@ -916,7 +940,12 @@ function Discussion({
             setIssue("");
             setOptions(false);
             setLinkMode(false);
-          } else setIssue("送出失敗，請重試");
+          } else
+            setIssue(
+              preview.startsWith("data:image/gif")
+                ? "GIF 送出失敗，請確認後端已更新或改貼 GIF 網址"
+                : "送出失敗，請重試",
+            );
         }}
       >
         <button

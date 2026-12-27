@@ -32,22 +32,48 @@ export const command = onCall(
       throw new HttpsError("permission-denied", "無法查看圖片");
     const item = await images.doc(payload.id).get();
     if (!item.exists) throw new HttpsError("not-found", "圖片不存在");
-    return { code, image: item.data().bytes.toString("base64") };
+    const {bytes,format="jpeg"} = item.data();
+    return { code, format, image: bytes.toString("base64") };
   }
-  let bytes;
+  let bytes, format="jpeg";
   if (action === "imageComment") {
     const room = (await db.doc(`rooms/${code}`).get()).data();
     if (!room?.members.includes(uid) || room.expiresAt <= Date.now())
       throw new HttpsError("permission-denied", "請先加入房間");
     try {
-      if (typeof payload.image !== "string" || payload.image.length > 950000)
+      if (typeof payload.image !== "string" || payload.image.length > 6990508)
         throw new Error();
       const input = Buffer.from(payload.image, "base64");
-      if (input[0] !== 255 || input[1] !== 216) throw new Error();
-      bytes = await sharp(input, {limitInputPixels: 1600000, failOn:"warning"})
-        .rotate().resize(1200,1200,{fit:"inside",withoutEnlargement:true})
-        .jpeg({quality:82}).toBuffer();
-      if (bytes.length > 800000) throw new Error();
+      if (/^GIF8[79]a$/.test(input.subarray(0,6).toString("latin1"))) {
+        if (input.length > 5*1024*1024) throw new Error();
+        const animation = sharp(input, {
+          animated:true, limitInputPixels:24000000, failOn:"warning",
+        });
+        const info = await animation.metadata();
+        if (info.format !== "gif" || (info.pages || 1) > 240 ||
+            info.width > 2048 || (info.pageHeight || info.height) > 2048)
+          throw new Error();
+        // Validate all frames. Keep small GIF files intact; fit larger animations in one document.
+        if (input.length <= 900000) {
+          await animation.clone().resize({width:32,withoutEnlargement:true}).raw().toBuffer();
+          bytes=input;
+          format="gif";
+        } else {
+          format="webp";
+          for (const size of [480, 280, 160]) {
+            bytes=await animation.clone().resize(size,size,{fit:"inside",withoutEnlargement:true})
+              .webp({quality:65,effort:2}).toBuffer();
+            if (bytes.length<=900000) break;
+          }
+          if(bytes.length>900000) throw new Error();
+        }
+      } else {
+        if (payload.image.length>950000 || input[0] !== 255 || input[1] !== 216) throw new Error();
+        bytes = await sharp(input, {limitInputPixels: 1600000, failOn:"warning"})
+          .rotate().resize(1200,1200,{fit:"inside",withoutEnlargement:true})
+          .jpeg({quality:82}).toBuffer();
+        if (bytes.length > 800000) throw new Error();
+      }
     } catch {
       throw new HttpsError("invalid-argument", "圖片格式錯誤或過大");
     }
@@ -99,7 +125,7 @@ export const command = onCall(
         }
         const previous = s.comments.filter(c => c.image);
         act(s, uid, action, { ...payload, code });
-        if (bytes) tx.create(images.doc(s.comments.at(-1).id), { bytes });
+        if (bytes) tx.create(images.doc(s.comments.at(-1).id), { bytes, format });
         if (previous.length > s.comments.filter(c => c.image).length) {
           const remaining = new Set(s.comments.map(c => c.id));
           for (const c of previous) if (!remaining.has(c.id)) tx.delete(images.doc(c.id));

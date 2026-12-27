@@ -47,5 +47,5 @@ export async function command(
       functions,
       "command",
     )({ action, payload, requestId: crypto.randomUUID() })
-  ).data as { code: string; image?: string };
+  ).data as { code: string; image?: string; format?: string };
 }
