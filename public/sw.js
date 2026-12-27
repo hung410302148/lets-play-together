@@ -1,4 +1,4 @@
-const SHELL = "party-shell-v7";
+const SHELL = "party-shell-v8";
 const BASE = new URL("./", self.registration.scope).pathname;
 const STATIC = [
   `${BASE}icon.svg`,

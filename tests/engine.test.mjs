@@ -52,6 +52,12 @@ test("anonymous submissions are immediately drawable and strip owner identity", 
   act(s, "host", "presence");
   assert.equal(s.questions.find((q) => q.id === "legacy").status, "approved");
   act(s, "alice", "submit", { mode: "box", text: "關於明天", anonymous: true });
+  const id = s.questions.at(-1).id;
+  assert.deepEqual(project(s,"alice").questions, []);
+  assert.deepEqual(project(s,"bob").questions, []);
+  assert.ok(project(s,"host").questions.some(q=>q.id===id));
+  assert.throws(()=>act(s,"bob","comment",{target:id,text:"?"}));
+  act(s,"host","draw",{mode:"box",id});
   const visible = project(s, "bob").questions.find((q) => q.text === "關於明天");
   assert.equal(visible.status, "approved");
   assert.equal(visible.author, "匿名");
@@ -160,6 +166,7 @@ test("private mission, deadline, moderation, photo vote and settlement", () => {
 test("reactions toggle and shared comments cannot reach private work", () => {
   const s = setup();
   const q = s.questions[0];
+  act(s,"host","draw",{mode:"likely",id:q.id});
   act(s, "alice", "comment", { target: q.id, text: "真的" });
   const c = s.comments[0];
   act(s, "bob", "react", { target: c.id, emoji: "😂" });
@@ -185,6 +192,7 @@ test("zero votes, ties and unique selections are explicit", () => {
 
 test("image comments share metadata only and follow comment permissions",()=>{
  const s=setup(),target=s.questions[0].id;
+ act(s,"host","draw",{mode:"likely",id:target});
  act(s,"alice","imageComment",{target,text:"",image:"private"});
  const c=project(s,"bob").comments[0];
  assert.equal(c.image,true);
@@ -199,6 +207,7 @@ test("image comments share metadata only and follow comment permissions",()=>{
 test("a single keyboard emoji replaces the prior reaction", () => {
   const s = setup();
   const target = s.questions[0].id;
+  act(s,"host","draw",{mode:"likely",id:target});
   for (const emoji of ["☺","👍🏽","🇹🇼","👩‍💻","👨‍👩‍👧‍👦","1️⃣","🫶"]) {
     act(s,"alice","react",{target,emoji});
     assert.deepEqual(project(s,"bob").reactions[target],{alice:emoji});
@@ -207,4 +216,20 @@ test("a single keyboard emoji replaces the prior reaction", () => {
     assert.throws(()=>act(s,"alice","react",{target,emoji}));
   act(s,"alice","react",{target,emoji:null});
   assert.deepEqual(s.reactions[target],{});
+});
+test("question pool follows host transfer and previous discussions stay private", () => {
+  const s = setup();
+  act(s, "bob", "join", { name: "*主持二*" });
+  for (const text of ["first", "second"]) act(s,"alice","submit",{mode:"box",text});
+  const [first, second] = s.questions.slice(-2);
+  act(s,"host","draw",{mode:"box",id:first.id});
+  act(s,"alice","comment",{target:first.id,text:"reply"});
+  act(s,"bob","react",{target:first.id,emoji:"👍"});
+  act(s,"host","draw",{mode:"box",id:second.id});
+  act(s,"host","transfer",{uid:"bob"});
+  const old = project(s,"host");
+  assert.deepEqual(old.questions.map(q=>q.id),[second.id]);
+  assert.deepEqual(old.comments,[]);
+  assert.deepEqual(old.reactions,{});
+  assert.equal(project(s,"bob").questions.length,s.questions.length);
 });

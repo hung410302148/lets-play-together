@@ -512,82 +512,88 @@ function Questions({
           <button className="dark">送出問題</button>
         </form>
       </section>
-      <section className="panel">
-        <h2>{host ? "題目管理" : "題庫"}</h2>
-        <div className="actions">
-          {[
-            ["approved", "可抽取"],
-            ["hidden", "已隱藏"],
-            ["played", "已玩"],
-          ].map(([v, l]) => (
-            <button
-              key={v}
-              className={filter === v ? "selected" : ""}
-              onClick={() => setFilter(v)}
-            >
-              {l}{" "}
-              {
-                room.questions.filter((q) => q.mode === mode && q.status === v)
-                  .length
-              }
-            </button>
-          ))}
-        </div>
-        <div className="queue">
-          {room.questions
-            .filter((q) => q.mode === mode && q.status === filter)
-            .map((q) => (
-              <article key={q.id}>
-                <small>
-                  {q.author} · {q.source === "system" ? "系統" : "玩家"}
-                </small>
-                <p>{q.text}</p>
-                {host && (
-                  <div className="actions">
-                    <button
-                      onClick={() =>
-                        run("moderate", { id: q.id, status: "approved" })
-                      }
-                    >
-                      核准／恢復
-                    </button>
-                    {q.status === "approved" && (
-                      <button onClick={() => run("draw", { mode, id: q.id })}>
-                        指定這題
-                      </button>
-                    )}
-                    <button
-                      onClick={() =>
-                        run("moderate", { id: q.id, status: "hidden" })
-                      }
-                    >
-                      隱藏
-                    </button>
-                    <button
-                      onClick={() =>
-                        run("moderate", { id: q.id, status: "played" })
-                      }
-                    >
-                      已玩
-                    </button>
-                    <button
-                      className="danger"
-                      onClick={() => {
-                        if (confirm("確定刪除這個題目？"))
-                          void run("moderate", { id: q.id, status: "deleted" });
-                      }}
-                    >
-                      刪除
-                    </button>
-                  </div>
-                )}
-              </article>
+      {host && (
+        <section className="panel">
+          <h2>題目管理</h2>
+          <div className="actions">
+            {[
+              ["approved", "可抽取"],
+              ["hidden", "已隱藏"],
+              ["played", "已玩"],
+            ].map(([v, l]) => (
+              <button
+                key={v}
+                className={filter === v ? "selected" : ""}
+                onClick={() => setFilter(v)}
+              >
+                {l}{" "}
+                {
+                  room.questions.filter(
+                    (q) => q.mode === mode && q.status === v,
+                  ).length
+                }
+              </button>
             ))}
-          {!room.questions.some(
-            (q) => q.mode === mode && q.status === filter,
-          ) && <p className="empty">尚無題目</p>}
-        </div>
-      </section>
+          </div>
+          <div className="queue">
+            {room.questions
+              .filter((q) => q.mode === mode && q.status === filter)
+              .map((q) => (
+                <article key={q.id}>
+                  <small>
+                    {q.author} · {q.source === "system" ? "系統" : "玩家"}
+                  </small>
+                  <p>{q.text}</p>
+                  {host && (
+                    <div className="actions">
+                      <button
+                        onClick={() =>
+                          run("moderate", { id: q.id, status: "approved" })
+                        }
+                      >
+                        核准／恢復
+                      </button>
+                      {q.status === "approved" && (
+                        <button onClick={() => run("draw", { mode, id: q.id })}>
+                          指定這題
+                        </button>
+                      )}
+                      <button
+                        onClick={() =>
+                          run("moderate", { id: q.id, status: "hidden" })
+                        }
+                      >
+                        隱藏
+                      </button>
+                      <button
+                        onClick={() =>
+                          run("moderate", { id: q.id, status: "played" })
+                        }
+                      >
+                        已玩
+                      </button>
+                      <button
+                        className="danger"
+                        onClick={() => {
+                          if (confirm("確定刪除這個題目？"))
+                            void run("moderate", {
+                              id: q.id,
+                              status: "deleted",
+                            });
+                        }}
+                      >
+                        刪除
+                      </button>
+                    </div>
+                  )}
+                </article>
+              ))}
+            {!room.questions.some(
+              (q) => q.mode === mode && q.status === filter,
+            ) && <p className="empty">尚無題目</p>}
+          </div>
+        </section>
+      )}
     </>
   );
 }

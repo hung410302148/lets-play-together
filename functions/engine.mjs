@@ -372,10 +372,13 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
       fail("不支援的操作");
   }
 }
+function isCurrentQuestion(s, q) {
+  return s.current[q.mode] === q.id && ["approved", "played"].includes(q.status);
+}
 function canDiscuss(s, uid, target) {
   return (
     s.questions.some(
-      (q) => q.id === target && ["approved", "played"].includes(q.status),
+      (q) => q.id === target && isCurrentQuestion(s, q),
     ) ||
     s.photos.some(
       (p) =>
@@ -405,9 +408,7 @@ export function project(s, uid = null) {
     .filter(
       (q) =>
         q.status !== "deleted" &&
-        (isHost ||
-          q.owner === uid ||
-          ["approved", "played"].includes(q.status)),
+        (isHost || isCurrentQuestion(s, q)),
     )
     .map(({ owner, ...q }) => q);
   const missions = s.missions.filter(
