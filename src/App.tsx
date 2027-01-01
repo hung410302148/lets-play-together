@@ -7,6 +7,8 @@ type Run = (
   action: string,
   payload?: Record<string, unknown>,
 ) => Promise<boolean | void>;
+const emptyDraft = { text: "", target: "", anonymous: true };
+
 export default function App() {
   const [uid, setUid] = useState(""),
     [code, setCode] = useState(() => {
@@ -26,6 +28,7 @@ export default function App() {
     [online, setOnline] = useState(navigator.onLine),
     [synced, setSynced] = useState(false),
     [tab, setTab] = useState("game"),
+    [draft, setDraft] = useState(emptyDraft),
     [notice, setNotice] = useState("");
   useEffect(() => {
     login()
@@ -110,6 +113,7 @@ export default function App() {
       });
       localStorage.setItem("party-name", name);
       localStorage.setItem("party-room", result.code);
+      setDraft(emptyDraft);
       setCode(result.code);
       history.replaceState(null, "", `?room=${result.code}`);
     } catch (e) {
@@ -245,7 +249,17 @@ export default function App() {
           <>
             <div className="page-heading">
               <div>
-                <p className="eyebrow">{host ? "主持人" : "玩家"}</p>
+                <p className="eyebrow">
+                  {host ? "主持人" : "玩家"}
+                  {room.questions.some(
+                    (q) =>
+                      q.id === room.current.box &&
+                      q.target === uid &&
+                      !q.passed,
+                  )
+                    ? " · 本題指定回答者"
+                    : ""}
+                </p>
                 <h1>
                   {tab === "people"
                     ? "房間成員"
@@ -353,6 +367,8 @@ export default function App() {
               ) : (
                 <>
                   <Questions
+                    draft={draft}
+                    setDraft={setDraft}
                     room={room}
                     uid={uid}
                     host={host}
@@ -401,6 +417,8 @@ function Brand() {
   );
 }
 function Questions({
+  draft,
+  setDraft,
   room,
   uid,
   host,
@@ -408,14 +426,24 @@ function Questions({
 }: {
   room: Room;
   uid: string;
+  draft: typeof emptyDraft;
+  setDraft: React.Dispatch<React.SetStateAction<typeof emptyDraft>>;
   host: boolean;
   run: Run;
 }) {
   const mode = "box";
-  const [text, setText] = useState(""),
-    [anonymous, setAnonymous] = useState(true),
-    [target, setTarget] = useState(""),
-    [filter, setFilter] = useState("approved");
+  const { text, anonymous, target } = draft;
+  const [filter, setFilter] = useState("approved");
+  const picker = useRef<HTMLDialogElement>(null);
+  // Keep positions fixed while presence updates or new members arrive.
+  const [choices, setChoices] = useState<string[]>([]);
+  const missing = !!target && !room.members[target];
+  const nameOf = (id: string) =>
+    !id
+      ? "大家一起聊"
+      : !room.members[id]
+        ? "已離開玩家"
+        : room.members[id].name + (id === uid ? "（關於我）" : "");
   const q = room.questions.find((x) => x.id === room.current[mode]);
   return (
     <>
@@ -475,9 +503,10 @@ function Questions({
           onSubmit={async (e) => {
             e.preventDefault();
             if (
+              !missing &&
               (await run("submit", { mode, text, anonymous, target })) !== false
             )
-              setText("");
+              setDraft((prev) => ({ ...prev, text: "" }));
           }}
         >
           <label>
@@ -485,31 +514,68 @@ function Questions({
               value={text}
               maxLength={300}
               required
-              onChange={(e) => setText(e.target.value)}
+              onChange={(e) => setDraft({ ...draft, text: e.target.value })}
               placeholder="寫下你的問題…"
             />
           </label>
-          <label>
-            想問誰
-            <select value={target} onChange={(e) => setTarget(e.target.value)}>
-              <option value="">大家一起聊</option>
-              {Object.entries(room.members).map(([id, m]) => (
-                <option key={id} value={id}>
-                  {m.name}
-                  {id === uid ? "（關於我）" : ""}
-                </option>
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            style={{ width: "100%", overflowWrap: "anywhere" }}
+            onClick={() => {
+              setChoices(["", ...Object.keys(room.members).sort()]);
+              picker.current?.showModal();
+              picker.current?.scrollTo(0, 0);
+            }}
+          >
+            想問誰 · {nameOf(target)} ▾
+          </button>
+          <dialog
+            ref={picker}
+            aria-label="想問誰"
+            style={{
+              width: "min(90vw, 380px)",
+              maxHeight: "70dvh",
+              border: 0,
+              borderRadius: 18,
+              overscrollBehavior: "contain",
+            }}
+          >
+            <div style={{ display: "grid", gap: 8 }}>
+              <button type="button" onClick={() => picker.current?.close()}>
+                取消
+              </button>
+              {choices.map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  disabled={!!id && !room.members[id]}
+                  aria-pressed={target === id}
+                  style={{ overflowWrap: "anywhere" }}
+                  onClick={() => {
+                    setDraft({ ...draft, target: id });
+                    picker.current?.close();
+                  }}
+                >
+                  {nameOf(id)}
+                </button>
               ))}
-            </select>
-          </label>
+            </div>
+          </dialog>
+          {missing && <p role="alert">指定的玩家已離開，請重新選擇想問誰。</p>}
           <label className="check">
             <input
               type="checkbox"
               checked={anonymous}
-              onChange={(e) => setAnonymous(e.target.checked)}
+              onChange={(e) =>
+                setDraft({ ...draft, anonymous: e.target.checked })
+              }
             />
             匿名投稿
           </label>
-          <button className="dark">送出問題</button>
+          <button className="dark" disabled={missing}>
+            送出問題
+          </button>
         </form>
       </section>
       {host && (
@@ -541,7 +607,9 @@ function Questions({
               .map((q) => (
                 <article key={q.id}>
                   <small>
-                    {q.author} · {q.source === "system" ? "系統" : "玩家"}
+                    {q.author} · {q.source === "system" ? "系統" : "玩家投稿"}
+                    {q.target &&
+                      ` → 指定 ${room.members[q.target]?.name || "已離開玩家"}`}
                   </small>
                   <p>{q.text}</p>
                   {host && (
