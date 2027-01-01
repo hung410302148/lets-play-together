@@ -54,6 +54,15 @@ export function makeRoom(uid, name, now = Date.now()) {
     anonymous: true,
   };
 }
+function requiredVotes(s) {
+  return Math.floor((2 * Object.keys(s.members).length) / 3) + 1;
+}
+
+function removeMember(s, uid) {
+  delete s.members[uid];
+  if (s.finished) s.finished = s.finished.filter((voter) => voter !== uid);
+}
+
 export function act(s, uid, a, p = {}, now = Date.now()) {
   if (s.expiresAt < now) fail("房間已到期");
   if (s.banned.includes(uid)) fail("你已被主持人移出房間");
@@ -75,6 +84,38 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
     s.notifications.push({ id: id(), text: t, at: now });
     s.notifications = s.notifications.slice(-15);
   };
+  function draw(mode, chosen, source) {
+    const old = s.questions.find((x) => x.id === s.current[mode]);
+    if (old) old.status = "played";
+    const candidates = s.questions.filter(
+      (x) =>
+        x.mode === mode &&
+        x.status === "approved" &&
+        (!source || x.source === source),
+    );
+    const next = chosen
+      ? candidates.find((x) => x.id === chosen)
+      : candidates[randomInt(Math.max(1, candidates.length))];
+    s.current[mode] = next?.id || null;
+    if (mode === "box") {
+      s.finished = [];
+      s.boxTurn = id();
+      if (next) delete next.passed;
+    }
+    if (next && mode === "likely") {
+      const rid = id();
+      s.rounds[rid] = {
+        id: rid,
+        question: next.id,
+        locked: false,
+        anonymous: s.anonymous,
+        votes: {},
+        electorate: Object.keys(s.members),
+      };
+      s.round = rid;
+    }
+    notify(next ? "新題目來了" : "題庫已抽完，歡迎投稿");
+  }
   const visiblePhoto = (x) =>
     x.status === "approved" &&
     s.missions.find((m) => m.id === x.mission)?.revealed;
@@ -91,7 +132,7 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
         s.closed = true;
         s.expiresAt = now;
         s.members = {};
-      } else delete s.members[uid];
+      } else removeMember(s, uid);
       break;
     case "transfer":
       host();
@@ -104,7 +145,7 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
       host();
       if (p.uid === uid) fail("不能移除自己");
       s.banned.push(p.uid);
-      delete s.members[p.uid];
+      removeMember(s, p.uid);
       notify("主持人已更新成員");
       break;
     case "mode":
@@ -154,37 +195,21 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
         }
       }
       break;
+    case "finish": {
+      if (!s.current.box || p.id !== s.current.box ||
+          p.turn !== (s.boxTurn ?? s.current.box))
+        fail("題目已更換，請確認目前題目");
+      s.finished ??= [];
+      if (!s.finished.includes(uid)) s.finished.push(uid);
+      break;
+    }
     case "draw":
       host();
-      {
-        const mode = p.mode;
-        if (!["box", "likely"].includes(mode)) fail("無效模式");
-        const old = s.questions.find((x) => x.id === s.current[mode]);
-        if (old) old.status = "played";
-        const candidates = s.questions.filter(
-          (x) =>
-            x.mode === mode &&
-            x.status === "approved" &&
-            (!p.source || x.source === p.source),
-        );
-        const next = p.id
-          ? candidates.find((x) => x.id === p.id)
-          : candidates[randomInt(Math.max(1, candidates.length))];
-        s.current[mode] = next?.id || null;
-        if (next && mode === "likely") {
-          const rid = id();
-          s.rounds[rid] = {
-            id: rid,
-            question: next.id,
-            locked: false,
-            anonymous: s.anonymous,
-            votes: {},
-            electorate: Object.keys(s.members),
-          };
-          s.round = rid;
-        }
-        notify(next ? "新題目來了" : "題庫已抽完，歡迎投稿");
-      }
+      if (!["box", "likely"].includes(p.mode)) fail("無效模式");
+      if (p.mode === "box" && p.turn !== undefined &&
+          p.turn !== (s.current.box ? s.boxTurn ?? s.current.box : null))
+        fail("題目已更換，請確認目前題目");
+      draw(p.mode, p.id, p.source);
       break;
     case "pass":
       {
@@ -371,6 +396,9 @@ export function act(s, uid, a, p = {}, now = Date.now()) {
     default:
       fail("不支援的操作");
   }
+  // Recalculate inside the same transaction after departures as well as votes.
+  if (["finish", "leave", "kick"].includes(a) && !s.closed && s.current.box &&
+      (s.finished?.length ?? 0) >= requiredVotes(s)) draw("box");
 }
 function isCurrentQuestion(s, q) {
   return s.current[q.mode] === q.id && ["approved", "played"].includes(q.status);
@@ -441,6 +469,12 @@ export function project(s, uid = null) {
     expiresAt: s.expiresAt,
     mode: s.mode,
     smileEnabled: true,
+    finishVote: s.current.box ? {
+      turn: s.boxTurn ?? s.current.box,
+      count: s.finished?.length ?? 0,
+      required: requiredVotes(s),
+      voted: s.finished?.includes(uid) ?? false,
+    } : null,
     members: s.members,
     current: s.current,
     questions,

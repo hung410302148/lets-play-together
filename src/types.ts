@@ -33,6 +33,12 @@ export type Result = {
   names: Record<string, string>;
 };
 export type Room = {
+  finishVote?: {
+    turn: string;
+    count: number;
+    required: number;
+    voted: boolean;
+  } | null;
   smileEnabled?: boolean;
   imageRoom?: string;
   host: string;

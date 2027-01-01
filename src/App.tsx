@@ -444,6 +444,8 @@ function Questions({
       : !room.members[id]
         ? "已離開玩家"
         : room.members[id].name + (id === uid ? "（關於我）" : "");
+  const vote = room.finishVote;
+  const turn = vote?.turn ?? room.current[mode] ?? null;
   const q = room.questions.find((x) => x.id === room.current[mode]);
   return (
     <>
@@ -469,6 +471,21 @@ function Questions({
                 PASS
               </button>
             </div>
+            {vote && (
+              <div className="pass-row">
+                <span aria-live="polite">
+                  {vote.count} 人聊完，滿 {vote.required} 人自動換題
+                </span>
+                <button
+                  key={vote.turn}
+                  className="primary"
+                  disabled={vote.voted}
+                  onClick={() => run("finish", { id: q.id, turn })}
+                >
+                  {vote.voted ? "已聊完 ✓" : "聊完"}
+                </button>
+              </div>
+            )}
             <Discussion
               key={q.id}
               target={q.id}
@@ -480,7 +497,10 @@ function Questions({
         )}
         {host && (
           <div className="host-controls">
-            <button className="primary" onClick={() => run("draw", { mode })}>
+            <button
+              className="primary"
+              onClick={() => run("draw", { mode, turn })}
+            >
               {q ? "抽下一題" : "隨機抽一題"}
             </button>
             {q && (
@@ -622,7 +642,9 @@ function Questions({
                         核准／恢復
                       </button>
                       {q.status === "approved" && (
-                        <button onClick={() => run("draw", { mode, id: q.id })}>
+                        <button
+                          onClick={() => run("draw", { mode, turn, id: q.id })}
+                        >
                           指定這題
                         </button>
                       )}
